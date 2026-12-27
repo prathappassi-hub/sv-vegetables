@@ -2,27 +2,79 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SV VEGETABLES</title><style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SV VEGETABLES</title>
+<style>
   body { font-family: sans-serif; background: #f1f8e9; margin: 16px; }
   h1 { background: #2e7d32; color: white; padding: 16px; border-radius: 12px; text-align: center; }
-  .card { background: white; padding: 16px; border-radius: 16px; text-align: center; }
+  .card { background: white; padding: 16px; margin-bottom: 16px; border-radius: 16px; text-align: center; }
   img { border-radius: 12px; }
-  input { padding: 10px; width: 80px; }
-  button { background: #2e7d32; color: white; border: 0; padding: 12px 28px; border-radius: 8px; }
-  </style>
+  input, textarea { box-sizing: border-box; width: 100%; padding: 12px; margin: 6px 0; font-size: 16px; }
+  button { background: #2e7d32; color: white; border: 0; padding: 14px; width: 100%; border-radius: 8px; font-size: 18px; }
+</style>
 </head>
 <body>
-  <h1>SV VEGETABLES</h1>
+<h1>SV VEGETABLES</h1>
+<div id="list"></div>
 
-  <div class="card">
-  <img src="tomato.jpg.jpeg" alt="Tomato" width="150">
-  
-    <h2>Tomato</h2>
-    <p>₹30 / kg</p>
-    <input type="number" min="1" placeholder="kg">
-    <button>Book</button>
-  </div>
+<form class="card" id="form">
+  <h2>Total: ₹<span id="total">0</span></h2>
+  <input id="name" placeholder="Mee peru" required>
+  <input id="phone" type="tel" pattern="[0-9]{10}" placeholder="Phone (10 digits)" required>
+  <input id="hostel" placeholder="Hostel peru" required>
+  <textarea id="address" placeholder="Hostel address" required></textarea>
+  <label>Delivery date <input id="date" type="date" required></label>
+  <label>Delivery time <input id="time" type="time" required></label>
+  <button>WhatsApp lo Book cheyandi</button>
+</form>
+
+<script>
+// Mee WhatsApp number: 91 tarvata 10 digits
+const OWNER = "918341771526";
+
+// Kooragayalu, rates ikkada marchandi
+const items = [
+  { name: "Tomato", rate: 30, photo: "tomato.jpg.jpeg" },
+  { name: "Onion",  rate: 40, photo: "onion.jpg.jpeg" }
+];
+
+const $ = id => document.getElementById(id);
+
+items.forEach((v, i) => {
+  $("list").innerHTML += `
+    <div class="card">
+      <img src="${v.photo}" alt="${v.name}" width="150">
+      <h2>${v.name}</h2>
+      <p>₹${v.rate} / kg</p>
+      <input type="number" id="kg${i}" min="0" step="0.5" placeholder="Enni kg?">
+    </div>`;
+});
+
+const kg = i => Number($("kg" + i).value) || 0;
+const total = () => items.reduce((sum, v, i) => sum + v.rate * kg(i), 0);
+
+$("list").addEventListener("input", () => $("total").textContent = total());
+
+const now = new Date();
+$("date").min = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
+$("form").addEventListener("submit", e => {
+  e.preventDefault();
+  const order = items
+    .map((v, i) => kg(i) > 0 ? `${v.name}: ${kg(i)} kg x ₹${v.rate}` : "")
+    .filter(Boolean);
+  if (!order.length) return alert("Kooragaya kg enter cheyandi");
+  const msg = [
+    "SV VEGETABLES booking", ...order, "Total: ₹" + total(),
+    "Peru: " + $("name").value,
+    "Phone: " + $("phone").value,
+    "Hostel: " + $("hostel").value,
+    "Address: " + $("address").value,
+    "Delivery: " + $("date").value + " " + $("time").value
+  ].join("\n");
+  location.href = "https://wa.me/" + OWNER + "?text=" + encodeURIComponent(msg);
+});
+</script>
 </body>
 </html>
