@@ -1,79 +1,75 @@
-
 <!DOCTYPE html>
 <html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SV VEGETABLES</title>
-<style>
-  body { font-family: sans-serif; background: #f1f8e9; margin: 16px; }
-  h1 { background: #2e7d32; color: white; padding: 16px; border-radius: 12px; text-align: center; }
-  .card { background: white; padding: 16px; margin-bottom: 16px; border-radius: 16px; text-align: center; }
-  img { border-radius: 12px; }
-  input, textarea { box-sizing: border-box; width: 100%; padding: 12px; margin: 6px 0; font-size: 16px; }
-  button { background: #2e7d32; color: white; border: 0; padding: 14px; width: 100%; border-radius: 8px; font-size: 18px; }
-</style>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 <h1>SV VEGETABLES</h1>
-<div id="list"></div>
-
+<div id="list">Loading...</div>
 <form class="card" id="form">
   <h2>Total: ₹<span id="total">0</span></h2>
-  <input id="name" placeholder="Mee peru" required>
+  <input id="name" placeholder="Mee peru" maxlength="60" required>
   <input id="phone" type="tel" pattern="[0-9]{10}" placeholder="Phone (10 digits)" required>
-  <input id="hostel" placeholder="Hostel peru" required>
-  <textarea id="address" placeholder="Hostel address" required></textarea>
+  <input id="hostel" placeholder="Hostel peru" maxlength="80" required>
+  <textarea id="address" placeholder="Hostel address" maxlength="300" required></textarea>
   <label>Delivery date <input id="date" type="date" required></label>
   <label>Delivery time <input id="time" type="time" required></label>
-  <button>WhatsApp lo Book cheyandi</button>
+  <button id="send">Book cheyandi</button>
 </form>
-
-<script>
-// Mee WhatsApp number: 91 tarvata 10 digits
+<script type="module">
+import { db, esc, collection, onSnapshot, addDoc, serverTimestamp } from "./fb.js";
 const OWNER = "918341771526";
-
-// Kooragayalu, rates ikkada marchandi
-const items = [
-  { name: "Tomato", rate: 30, photo: "tomato.jpg.jpeg" },
-  { name: "Onion",  rate: 40, photo: "onion.jpg.jpeg.png" }
-];
-
 const $ = id => document.getElementById(id);
+let items = [];
+const cart = {};
+const order = () => items.filter(v => v.stock && cart[v.id] > 0)
+  .map(v => ({ name: v.name, rate: v.rate, kg: cart[v.id] }));
+const total = () => order().reduce((s, v) => s + v.rate * v.kg, 0);
 
-items.forEach((v, i) => {
-  $("list").innerHTML += `
+onSnapshot(collection(db, "vegetables"), snap => {
+  items = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  $("list").innerHTML = items.map(v => `
     <div class="card">
-      <img src="${v.photo}" alt="${v.name}" width="150">
-      <h2>${v.name}</h2>
-      <p>₹${v.rate} / kg</p>
-      <input type="number" id="kg${i}" min="0" step="0.5" placeholder="Enni kg?">
-    </div>`;
+      <img src="${esc(v.photo)}" alt="${esc(v.name)}">
+      <h2>${esc(v.name)}</h2>
+      <p>₹${Number(v.rate)} / kg</p>
+      ${v.stock
+        ? `<input type="number" min="0" step="0.5" data-id="${v.id}" value="${cart[v.id] || ""}" placeholder="Enni kg?">`
+        : "<p><b>Stock ledu</b></p>"}
+    </div>`).join("") || "<p>Items inka add cheyaledu.</p>";
+  $("total").textContent = total();
+}, () => $("list").textContent = "Items load avvaledu. Refresh cheyandi.");
+
+$("list").addEventListener("input", e => {
+  cart[e.target.dataset.id] = Number(e.target.value);
+  $("total").textContent = total();
 });
-
-const kg = i => Number($("kg" + i).value) || 0;
-const total = () => items.reduce((sum, v, i) => sum + v.rate * kg(i), 0);
-
-$("list").addEventListener("input", () => $("total").textContent = total());
-
 const now = new Date();
 $("date").min = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
-$("form").addEventListener("submit", e => {
+$("form").addEventListener("submit", async e => {
   e.preventDefault();
-  const order = items
-    .map((v, i) => kg(i) > 0 ? `${v.name}: ${kg(i)} kg x ₹${v.rate}` : "")
-    .filter(Boolean);
-  if (!order.length) return alert("Kooragaya kg enter cheyandi");
-  const msg = [
-    "SV VEGETABLES booking", ...order, "Total: ₹" + total(),
-    "Peru: " + $("name").value,
-    "Phone: " + $("phone").value,
-    "Hostel: " + $("hostel").value,
-    "Address: " + $("address").value,
-    "Delivery: " + $("date").value + " " + $("time").value
-  ].join("\n");
-  location.href = "https://wa.me/" + OWNER + "?text=" + encodeURIComponent(msg);
+  const list = order();
+  if (!list.length) return alert("Kooragaya kg enter cheyandi");
+  const b = { items: list, total: total(), status: "kotha", created: serverTimestamp() };
+  ["name", "phone", "hostel", "address", "date", "time"].forEach(k => b[k] = $(k).value);
+  $("send").disabled = true;
+  try {
+    await addDoc(collection(db, "bookings"), b);
+    const msg = ["SV VEGETABLES booking",
+      ...list.map(v => `${v.name}: ${v.kg} kg x ₹${v.rate}`),
+      "Total: ₹" + b.total, "Peru: " + b.name, "Phone: " + b.phone,
+      "Hostel: " + b.hostel, "Address: " + b.address,
+      "Delivery: " + b.date + " " + b.time].join("\n");
+    location.href = "https://wa.me/" + OWNER + "?text=" + encodeURIComponent(msg);
+  } catch {
+    alert("Booking save avvaledu. Malli try cheyandi.");
+  }
+  $("send").disabled = false;
 });
 </script>
 </body>
