@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SV VEGETABLES</title>
+<link rel="stylesheet" href="style.css">
+<style>
+body{background:#f4fbf0;margin:0 auto;padding:0 12px 24px}
+header{margin:0 -12px 16px;background:radial-gradient(circle at 50% 30%,#3c9a2e,#0f4d16);color:#fff;text-align:center;border-radius:0 0 20px 20px;padding-bottom:0;overflow:hidden}
+.awning{height:34px;background:repeating-linear-gradient(90deg,#fff 0 10%,#2e8b2a 10% 20%);border-radius:0 0 14px 14px;box-shadow:0 5px 8px #0005}
+header h1{background:none;margin:0;padding:22px 8px 4px;font-size:30px}
+header p{margin:0;font-size:16px}
+header a{display:block}
+header img{display:block;width:100%;height:auto;margin-top:14px;border-radius:0}
+#list{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#list .card{margin:0;padding:10px;border:2px solid #cfe8c4}
+#list img{width:100%;height:auto;aspect-ratio:1}
+#list h2{font-size:18px;margin:8px 0 0;color:#14601c}
+#list p{margin:6px 0}
+#form{margin-top:16px}
+nav{position:sticky;top:0;display:flex;gap:4px;background:#f4fbf0;padding:6px 0;z-index:2}
+nav button{font-size:14px;padding:10px 2px;margin:0}
+[hidden]{display:none!important}
+button.alt{background:#fff;color:#2e7d32;border:2px solid #2e7d32}
+</style>
+</head>
+<body>
+<header>
+  <div class="awning"></div>
+  <h1>🌿 SV VEGETABLES</h1>
+  <p>Fresh vegetables, wholesale</p>
+  <a href="#list"><img src="banner.jpg" alt="Fresh and healthy vegetables. Order now"></a>
+</header>
+<nav hidden>
+  <button data-tab="shop">Items</button>
+  <button data-tab="cartv">Cart (<span id="count">0</span>)</button>
+  <button data-tab="ordersv">My orders</button>
+  <button data-tab="account">Login</button>
+</nav>
+<section id="shop" hidden><div id="list">Loading...</div></section>
+
+<section id="cartv" hidden>
+  <div class="card"><h2>Mee cart</h2><div id="lines"></div><h2>Total: ₹<span id="total">0</span></h2></div>
+  <form class="card" id="form">
+    <input id="name" placeholder="Mee peru" maxlength="60" required>
+    <input id="phone" type="tel" pattern="[0-9]{10}" placeholder="Mobile (10 digits)" required>
+    <input id="hostel" placeholder="Hostel peru" maxlength="80" required>
+    <textarea id="address" placeholder="Hostel address" maxlength="300" required></textarea>
+    <label>Delivery date <input id="date" type="date" required></label>
+    <label>Delivery time <input id="time" type="time" required></label>
+    <button id="send">Order place cheyandi</button>
+  </form>
+</section>
+
+<section id="placed" class="card" hidden>
+  <h2>✅ Order placed!</h2>
+  <p>Status "My orders" lo chudandi.</p>
+  <button id="wa">Owner ki WhatsApp lo pampandi</button>
+</section>
+
+<section id="ordersv" hidden><div id="orders"></div></section>
+
+<section id="account">
+  <form class="card" id="login">
+    <h2>Login / Kotha account</h2>
+    <input id="email" type="email" placeholder="Email" required>
+    <input id="pass" type="password" placeholder="Password (6+)" minlength="6" required>
+    <button value="in">Login</button>
+    <p>Kothaga aithe peru, mobile kuda nimpandi</p>
+    <input id="sname" placeholder="Mee peru" maxlength="60">
+    <input id="sphone" type="tel" pattern="[0-9]{10}" placeholder="Mobile (10 digits)">
+    <button class="alt" value="up">Account create cheyandi</button>
+    <button class="alt" type="button" id="forgot">Password marchipoyara?</button>
+  </form>
+  <div class="card" id="me" hidden><p id="who"></p><button id="out">Logout</button></div>
+</section>
+
+<script type="module">
+import { auth as base, esc, initializeApp, getFirestore, getAuth, collection, onSnapshot, addDoc, doc, getDoc, setDoc,
+  query, where, serverTimestamp, onAuthStateChanged, signInWithEmailAndPassword,
+  createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from "./fb.js";
+// customer login, owner login veru ga untayi
+const app = initializeApp(base.app.options, "customer");
+const db = getFirestore(app), auth = getAuth(app);
+const OWNER = "918341771526";
+const $ = id => document.getElementById(id);
+let items = [], user = null, stop = null, waText = "";
+const cart = {};
+const order = () => items.filter(v => v.stock && cart[v.id] > 0)
+  .map(v => ({ id: v.id, name: v.name, rate: v.rate, kg: cart[v.id] }));
+const total = () => order().reduce((s, v) => s + v.rate * v.kg, 0);
+const show = tab => ["shop", "cartv", "placed", "ordersv", "account"]
+  .forEach(t => $(t).hidden = t !== tab);
+document.querySelector("nav").onclick = e => {
+  const b = e.target.closest("button");
+  if (b) show(b.dataset.tab);
+};
+
+function drawCart() {
+  const list = order();
+  $("count").textContent = list.length;
+  $("total").textContent = total();
+  $("lines").innerHTML = list.map(v => `<p>${esc(v.name)}: ${v.kg} kg x ₹${Number(v.rate)}
+    <button type="button" class="alt" data-del="${v.id}">Teeseyandi</button></p>`).join("") || "<p>Cart khaaliga undi.</p>";
+}
+$("lines").onclick = e => {
+  const id = e.target.dataset.del;
+  if (id) { delete cart[id]; drawItems(); }
+};
+function drawItems() {
+  $("list").innerHTML = items.map(v => `
+    <div class="card">
+      <img src="${esc(v.photo)}" alt="${esc(v.name)}">
+      <h2>${esc(v.name)}</h2>
+      <p>₹${Number(v.rate)} / kg</p>
+      ${v.stock
+        ? `<input type="number" min="0.5" step="0.5" value="${cart[v.id] || ""}" placeholder="kg">
+           <button data-add="${v.id}">${cart[v.id] ? "Cart lo undi ✓" : "Add to cart"}</button>`
+        : "<p><b>Stock ledu</b></p>"}
+    </div>`).join("") || "<p>Items inka levu.</p>";
+  drawCart();
+}
+$("list").onclick = e => {
+  const id = e.target.dataset.add;
+  if (!id) return;
+  const kg = Number(e.target.previousElementSibling.value);
+  if (!(kg > 0)) return alert("Enni kg kavalo enter cheyandi");
+  cart[id] = kg;
+  e.target.textContent = "Cart lo undi ✓";
+  drawCart();
+};
+onSnapshot(collection(db, "vegetables"), snap => {
+  items = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name));
+  drawItems();
+}, () => $("list").textContent = "Items load avvaledu. Refresh cheyandi.");
+
+const label = { kotha: "Order placed", confirm: "Confirmed", deliver: "Delivered" };
+const noOrders = "<p class='card'>Orders chudalante login avvandi.</p>";
+$("orders").innerHTML = noOrders;
+onAuthStateChanged(auth, async u => {
+  user = u;
+  $("login").hidden = !!u;
+  $("me").hidden = !u;
+  document.querySelector('[data-tab="account"]').textContent = u ? "Account" : "Login";
+  if (stop) stop();
+  stop = null;
+  $("orders").innerHTML = noOrders;
+  $("form").reset();
+  document.querySelector("nav").hidden = !u;
+  show(u ? "shop" : "account");
+  if (!u) return;
+  $("who").textContent = u.email;
+  stop = onSnapshot(query(collection(db, "bookings"), where("uid", "==", u.uid)), s => {
+    $("orders").innerHTML = s.docs.map(d => d.data())
+      .sort((a, b) => (b.created?.seconds || 9e9) - (a.created?.seconds || 9e9))
+      .map(b => `<div class="card"><h3>${label[b.status] || esc(b.status)}</h3>
+        <p>${b.items.map(i => `${esc(i.name)}: ${esc(i.kg)} kg`).join("<br>")}</p>
+        <p>₹${esc(b.total)}, ${esc(b.date)} ${esc(b.time)}</p></div>`).join("") || "<p class='card'>Orders inka levu.</p>";
+  }, () => $("orders").textContent = "Orders load avvaledu.");
+  const p = (await getDoc(doc(db, "users", u.uid)).catch(() => null))?.data();
+  if (p) ["name", "phone", "hostel", "address"].forEach(k => $(k).value ||= p[k] || "");
+});
+
+$("login").onsubmit = async e => {
+  e.preventDefault();
+  const email = $("email").value, pass = $("pass").value;
+  try {
+    if (e.submitter.value === "up") {
+      const name = $("sname").value.trim(), phone = $("sphone").value;
+      if (!name || !phone) return alert("Peru, mobile nimpandi");
+      const c = await createUserWithEmailAndPassword(auth, email, pass);
+      $("name").value = name;
+      $("phone").value = phone;
+      await setDoc(doc(db, "users", c.user.uid), { name, phone });
+    } else await signInWithEmailAndPassword(auth, email, pass);
+    show(order().length ? "cartv" : "shop");
+  } catch (err) {
+    alert(err.code === "auth/email-already-in-use" ? "Ee email ki account undi. Login avvandi." : "Avvaledu. Email, password check cheyandi.");
+  }
+};
+$("forgot").onclick = () => {
+  if (!$("email").value) return alert("Mundu email type cheyandi");
+  sendPasswordResetEmail(auth, $("email").value).then(() => alert("Reset link mail ki pampincham"), () => alert("Avvaledu"));
+};
+$("out").onclick = () => signOut(auth);
+
+const now = new Date();
+$("date").min = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  const list = order().map(({ name, rate, kg }) => ({ name, rate, kg }));
+  if (!list.length) return alert("Cart khaaliga undi");
+  if (!user) { show("account"); return alert("Order ki mundu login avvandi"); }
+  const p = {};
+  ["name", "phone", "hostel", "address"].forEach(k => p[k] = $(k).value);
+  const b = { ...p, date: $("date").value, time: $("time").value, items: list, total: total(),
+    uid: user.uid, status: "kotha", created: serverTimestamp() };
+  $("send").disabled = true;
+  try {
+    await addDoc(collection(db, "bookings"), b);
+    setDoc(doc(db, "users", user.uid), p).catch(() => {});
+    waText = ["SV VEGETABLES order", ...list.map(v => `${v.name}: ${v.kg} kg x ₹${v.rate}`),
+      "Total: ₹" + b.total, "Peru: " + b.name, "Mobile: " + b.phone,
+      "Hostel: " + b.hostel, "Address: " + b.address, "Delivery: " + b.date + " " + b.time].join("\n");
+    Object.keys(cart).forEach(k => delete cart[k]);
+    drawItems();
+    show("placed");
+  } catch {
+    alert("Order save avvaledu. Malli try cheyandi.");
+  }
+  $("send").disabled = false;
+};
+$("wa").onclick = () => location.href = "https://wa.me/" + OWNER + "?text=" + encodeURIComponent(waText);
+</script>
+</body>
+</html>
