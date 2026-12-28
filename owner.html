@@ -14,6 +14,15 @@
   <button>Login</button>
 </form>
 <div id="panel" hidden>
+  <button type="button" id="snd">🔔 Sound on cheyandi</button>
+  <div id="tabs" style="display:flex;gap:6px;position:sticky;top:0;background:#f1f8e9;padding:6px 0;z-index:2">
+    <button type="button" data-t="t1">Orders (<span id="nn">0</span>)</button>
+    <button type="button" data-t="t2">Delivered (<span id="dn">0</span>)</button>
+    <button type="button" data-t="t3">Items</button>
+  </div>
+  <section id="t1"><div id="orders"></div></section>
+  <section id="t2" hidden><div id="done"></div></section>
+  <section id="t3" hidden>
   <form class="card" id="add">
     <h2>Kotha item</h2>
     <input id="vname" placeholder="Peru" maxlength="40" required>
@@ -21,8 +30,8 @@
     <input id="vphoto" type="file" accept="image/*" required>
     <button>Add cheyandi</button>
   </form>
-  <h2>Items</h2><div id="items"></div>
-  <h2>Bookings</h2><div id="orders"></div>
+    <h2>Items</h2><div id="items"></div>
+  </section>
   <button id="out">Logout</button>
 </div>
 <script type="module">
@@ -30,13 +39,39 @@ import { db, auth, esc, collection, onSnapshot, addDoc, updateDoc, deleteDoc, do
   signInWithEmailAndPassword, onAuthStateChanged, signOut } from "./fb.js";
 const $ = id => document.getElementById(id);
 const fail = () => alert("Pani avvaledu. Internet, Firestore rules check cheyandi.");
-let stops = [];
+let stops = [], waiting = false, ac;
+function beep() {
+  if (!ac) return;
+  ac.resume();
+  [0, .25, .5].forEach(t => {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = 880;
+    g.gain.value = .5;
+    o.connect(g).connect(ac.destination);
+    o.start(ac.currentTime + t);
+    o.stop(ac.currentTime + t + .15);
+  });
+  navigator.vibrate?.([300, 100, 300]);
+}
+// kotha order confirm chese varaku prathi 6 seconds ki sound
+setInterval(() => waiting && beep(), 6000);
+$("snd").onclick = () => {
+  ac ||= new AudioContext();
+  beep();
+  $("snd").textContent = "🔔 Sound on undi";
+};
 
 $("login").onsubmit = e => {
   e.preventDefault();
   signInWithEmailAndPassword(auth, $("email").value, $("pass").value)
     .catch(() => alert("Email leda password tappu"));
 };
+const tab = t => {
+  ["t1", "t2", "t3"].forEach(x => $(x).hidden = x !== t);
+  document.querySelectorAll("#tabs button").forEach(b => b.style.opacity = b.dataset.t === t ? 1 : .55);
+};
+$("tabs").onclick = e => { const b = e.target.closest("button"); if (b) tab(b.dataset.t); };
+tab("t1");
 $("out").onclick = () => signOut(auth);
 
 onAuthStateChanged(auth, user => {
@@ -44,7 +79,9 @@ onAuthStateChanged(auth, user => {
   $("panel").hidden = !user;
   stops.forEach(s => s());
   stops = [];
-  $("items").innerHTML = $("orders").innerHTML = "";
+  waiting = false;
+  $("items").innerHTML = $("orders").innerHTML = $("done").innerHTML = "";
+  let first = true;
   if (!user) return;
   stops.push(onSnapshot(collection(db, "vegetables"), s => {
     $("items").innerHTML = s.docs.map(d => { const v = d.data(); return `
@@ -58,15 +95,25 @@ onAuthStateChanged(auth, user => {
       </div>`; }).join("");
   }, fail));
   stops.push(onSnapshot(query(collection(db, "bookings"), orderBy("created", "desc")), s => {
-    $("orders").innerHTML = s.docs.map(d => { const b = d.data(); return `
+    const card = d => { const b = d.data(); return `
       <div class="card" data-id="${d.id}">
         <h3>${esc(b.name)}, ${esc(b.hostel)}</h3>
         <p><a href="tel:${esc(b.phone)}">${esc(b.phone)}</a><br>${esc(b.address)}<br>${esc(b.date)} ${esc(b.time)}</p>
         <p>${b.items.map(i => `${esc(i.name)}: ${esc(i.kg)} kg x ₹${esc(i.rate)}`).join("<br>")}</p>
-        <p><b>₹${esc(b.total)}, status: ${esc(b.status)}</b></p>
-        <button data-st="confirm">Confirm</button>
-        <button data-st="deliver">Deliver ayyindi</button>
-      </div>`; }).join("") || "<p>Bookings levu.</p>";
+        <p><b>₹${esc(b.total)}${b.status === "confirm" ? ", Confirmed" : ""}</b></p>
+        ${b.status === "deliver" ? "<p>✅ Delivered</p>" : `
+          ${b.status === "kotha" ? '<button data-st="confirm">Confirm</button>' : ""}
+          <button data-st="deliver">Deliver ayyindi</button>`}
+      </div>`; };
+    const open = s.docs.filter(d => d.data().status !== "deliver");
+    const done = s.docs.filter(d => d.data().status === "deliver");
+    $("orders").innerHTML = open.map(card).join("") || "<p>Kotha orders levu.</p>";
+    $("done").innerHTML = done.map(card).join("") || "<p>Inka levu.</p>";
+    $("nn").textContent = open.length;
+    $("dn").textContent = done.length;
+    waiting = open.some(d => d.data().status === "kotha");
+    if (!first && s.docChanges().some(c => c.type === "added")) beep();
+    first = false;
   }, fail));
 });
 
