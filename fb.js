@@ -14,3 +14,4 @@ const app = initializeApp({
 export const db = getFirestore(app);
 export const auth = getAuth(app);
 export const esc = s => String(s).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+export { initializeApp };
